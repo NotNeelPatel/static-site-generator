@@ -15,7 +15,6 @@ struct ArticleMetadata {
   std::string date;
   std::string title;
   std::string filename;
-  std::vector<std::string> entries_list; // for table of contents
 };
 
 namespace fs = std::filesystem;
@@ -61,7 +60,6 @@ std::string cleanForId(std::string title) {
     } else {
       cleanTitle += (char)std::tolower(c);
     }
-    c++; // ...say that again?
   }
   return cleanTitle;
 }
@@ -90,6 +88,9 @@ int copyDir(std::string dir_name, std::string out_name = "same") {
 std::string readFile(std::string path_string) {
   const fs::path path{std::string(source_path_env) + path_string};
   std::ifstream read_file(path);
+  if (!read_file) {
+    throw std::runtime_error("Could not open file: " + path.string());
+  }
   std::string data((std::istreambuf_iterator<char>(read_file)),
                    std::istreambuf_iterator<char>());
   return data;
@@ -105,12 +106,11 @@ int writeFile(std::string data, fs::path path) {
 }
 
 ArticleMetadata processArticle(fs::directory_entry entry) {
-  const fs::path writings_out_path{std::string(source_path_env) +
-                                   "out/writings/"};
+  const fs::path site_path{source_path_env};
+  const fs::path writings_out_path = site_path / "out/writings/";
   fs::create_directory(writings_out_path);
 
-  const fs::path templates_path{std::string(source_path_env) +
-                                "templates/writing.html"};
+  const fs::path templates_path = site_path / "templates/writing.html";
 
   std::ifstream md_file(entry.path());
   const std::string markdown((std::istreambuf_iterator<char>(md_file)),
@@ -190,7 +190,6 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
     pos += 5;
     pos2 = html.find("\">", pos);
     caption = html.substr(pos, (pos2 - pos));
-    std::cout << caption << std::endl;
     html.insert(pos2 + 6, "<p class = \"caption\">" + caption + "</p>");
     pos = pos2 + caption.size() + 25;
   }
@@ -219,12 +218,14 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
 
 int main() {
   // First check for the website directories specified in the config
-  const fs::path source_path{source_path_env};
-  if (!(pathExists(source_path)))
+  const fs::path site_path{source_path_env};
+
+  if (!(pathExists(site_path)))
     return 1;
 
   // create dir for output
-  const fs::path out_path{std::string(source_path_env) + "out/"};
+  //
+  const fs::path out_path = site_path / "out";
   fs::create_directory(out_path);
 
   // Copy static data
@@ -233,7 +234,7 @@ int main() {
   copyDir("styles/");
 
   // Generate article posts in writings/ dir
-  const fs::path writings_path{std::string(source_path_env) + "writings/"};
+  const fs::path writings_path = site_path / "writings";
   std::vector<std::string> entries_list_v;
 
   for (const auto &entry : fs::directory_iterator(writings_path)) {
@@ -249,7 +250,7 @@ int main() {
     entries_list += s;
   }
   // Construct Writings page (will completely redo later anyways)
-  const fs::path writings_list_path{std::string(out_path) + "writings.html"};
+  const fs::path writings_list_path = site_path / "writings.html";
 
   std::string html_template_writing = readFile("templates/writing_list.html");
 
@@ -259,7 +260,7 @@ int main() {
   writeFile(html_template_writing, writings_list_path);
 
   // Construct index.html (add last updated and latest article)
-  const fs::path home_out_path{std::string(out_path) + "index.html"};
+  const fs::path home_out_path = out_path / "index.html";
 
   std::string index_html = readFile("templates/index.html");
 
