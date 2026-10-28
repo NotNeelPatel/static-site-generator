@@ -96,13 +96,18 @@ std::string readFile(std::string path_string) {
   return data;
 }
 
-int writeFile(std::string data, fs::path path) {
+void writeFile(std::string data, fs::path path) {
   std::ofstream file(path);
+  if (!file) {
+    throw std::runtime_error("Could not open file: " + path.string());
+  }
   if (file.is_open()) {
     file << data;
     file.close();
   }
-  return 0;
+  if (!file) {
+    throw std::runtime_error("Error writing file: " + path.string());
+  }
 }
 
 ArticleMetadata processArticle(fs::directory_entry entry) {
@@ -126,8 +131,8 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
               appendHtml, &html, MD_DIALECT_COMMONMARK, 0);
 
   if (result != 0) {
-    std::cout << "MD4C HTML error, exiting" << std::endl;
-    // TODO: add null
+    std::runtime_error("MD4C HTML error with markdown file: " +
+                       metadata.filename);
   }
 
   size_t pos;
