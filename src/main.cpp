@@ -64,29 +64,18 @@ std::string cleanForId(std::string title) {
   return cleanTitle;
 }
 
-int copyDir(std::string dir_name, std::string out_name = "same") {
-  if (dir_name.back() != '/') {
-    dir_name.push_back('/');
-  }
-  if (out_name == "same") {
-    out_name = dir_name;
-  }
-  if (!(out_name.empty()) && (out_name.back() != '/')) {
-    out_name.push_back('/');
-  }
-  const fs::path dir_path{std::string(source_path_env) + dir_name};
-  if (!(pathExists(dir_path)))
-    return 1;
+void copyDirectory(fs::path input_path, fs::path output_path) {
 
-  const fs::path out_path{std::string(source_path_env) + "out/" + out_name};
+  if (!(pathExists(input_path))) {
+    throw std::runtime_error("Copy Directory Error: Input path " +
+                             input_path.string() + " not found");
+  }
 
-  fs::copy(dir_path, out_path,
+  fs::copy(input_path, output_path,
            fs::copy_options::recursive | fs::copy_options::update_existing);
-  return 0;
 }
 
-std::string readFile(std::string path_string) {
-  const fs::path path{std::string(source_path_env) + path_string};
+std::string readFile(fs::path path) {
   std::ifstream read_file(path);
   if (!read_file) {
     throw std::runtime_error("Could not open file: " + path.string());
@@ -96,7 +85,7 @@ std::string readFile(std::string path_string) {
   return data;
 }
 
-void writeFile(std::string data, fs::path path) {
+void writeFile(std::string_view data, fs::path path) {
   std::ofstream file(path);
   if (!file) {
     throw std::runtime_error("Could not open file: " + path.string());
@@ -229,14 +218,13 @@ int main() {
     return 1;
 
   // create dir for output
-  //
   const fs::path out_path = site_path / "out";
   fs::create_directory(out_path);
 
   // Copy static data
-  copyDir("static/", "");
-  copyDir("assets/");
-  copyDir("styles/");
+  copyDirectory(site_path / "static", out_path);
+  copyDirectory(site_path / "assets", out_path / "assets");
+  copyDirectory(site_path / "styles", out_path / "styles");
 
   // Generate article posts in writings/ dir
   const fs::path writings_path = site_path / "writings";
@@ -256,8 +244,10 @@ int main() {
   }
   // Construct Writings page (will completely redo later anyways)
   const fs::path writings_list_path = site_path / "writings.html";
+  const fs::path html_template_writing_path =
+      site_path / "templates/writings_list.html";
 
-  std::string html_template_writing = readFile("templates/writing_list.html");
+  std::string html_template_writing = readFile(html_template_writing_path);
 
   size_t pos = html_template_writing.find(target_content);
   html_template_writing.replace(pos, target_content.length(), entries_list);
@@ -267,7 +257,9 @@ int main() {
   // Construct index.html (add last updated and latest article)
   const fs::path home_out_path = out_path / "index.html";
 
-  std::string index_html = readFile("templates/index.html");
+  const fs::path html_template_index_path = site_path / "templates/index.html";
+
+  std::string index_html = readFile(html_template_index_path);
 
   time_t timestamp;
   time(&timestamp);
