@@ -99,6 +99,44 @@ void writeFile(std::string_view data, fs::path path) {
   }
 }
 
+std::string addImageCaptions(std::string_view html) {
+  constexpr std::string_view altStart = "alt=\"";
+  constexpr std::string_view altEnd = "\">";
+  constexpr std::string_view pEnd = "</p>";
+
+  std::size_t pos = 0;
+  std::string result = "";
+
+  while (true) {
+    const auto altPos = html.find(altStart, pos);
+    if (altPos == std::string_view::npos) {
+      break;
+    }
+
+    const auto captionStartPos = altPos + altStart.size();
+    const auto captionEndPos = html.find(altEnd, captionStartPos);
+    if (captionEndPos == std::string_view::npos) {
+      break;
+    }
+
+    const auto pEndPos = html.find(pEnd, captionEndPos);
+    if (pEndPos == std::string_view::npos) {
+      break;
+    }
+
+    const auto insertCaptionPos = pEndPos + pEnd.size();
+    const auto caption =
+        html.substr(captionStartPos, captionEndPos - captionStartPos);
+
+    result.append(html.substr(pos, insertCaptionPos - pos));
+    result.append(std::format("<p class = \"caption\">{}</p>", caption));
+
+    pos = insertCaptionPos;
+  }
+  result.append(html.substr(pos));
+  return result;
+}
+
 ArticleMetadata processArticle(fs::directory_entry entry) {
   const fs::path site_path{source_path_env};
   const fs::path writings_out_path = site_path / "out/writings/";
@@ -178,15 +216,7 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
 
   pos = 0;
   pos2 = 0;
-  std::string caption;
-  // find images for captions
-  while ((pos = html.find("alt=\"", pos)) != std::string::npos) {
-    pos += 5;
-    pos2 = html.find("\">", pos);
-    caption = html.substr(pos, (pos2 - pos));
-    html.insert(pos2 + 6, "<p class = \"caption\">" + caption + "</p>");
-    pos = pos2 + caption.size() + 25;
-  }
+  html = addImageCaptions(html);
 
   pos = html_full.find(target_content);
   html_full.replace(pos, target_content.length(), html);
