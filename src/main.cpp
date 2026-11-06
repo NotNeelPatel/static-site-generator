@@ -6,9 +6,11 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 struct ArticleMetadata {
@@ -29,7 +31,7 @@ const std::string target_latest = "{{ latest }}";
 std::string get_env() {
   const char *source_path_env = std::getenv("SSG_SITE_PATH");
   if (source_path_env == nullptr) {
-    return "/home/neel/projects/notneelpatel.github.io/";
+    return "/home/neel/projects/notneelpatel.github.io_test/";
   }
   return std::string(source_path_env);
 }
@@ -49,19 +51,19 @@ static void appendHtml(const MD_CHAR *data, MD_SIZE size, void *userdata) {
   output->append(data, static_cast<std::size_t>(size));
 }
 
-std::string cleanForId(std::string title) {
-  std::string cleanTitle;
+std::string makeSlug(std::string_view title) {
+  std::string slug;
   const std::string specialChars = "\"'/:;,.?!<>#@$%^&*()_+=\\";
   for (char c : title) {
     if (specialChars.find(c) != std::string::npos) {
       continue;
     } else if (std::isspace(c)) {
-      cleanTitle += "-";
+      slug += "-";
     } else {
-      cleanTitle += (char)std::tolower(c);
+      slug += (char)std::tolower(c);
     }
   }
-  return cleanTitle;
+  return slug;
 }
 
 void copyDirectory(fs::path input_path, fs::path output_path) {
@@ -99,41 +101,91 @@ void writeFile(std::string_view data, fs::path path) {
   }
 }
 
+std::tuple<std::string, std::string> addTableOfContents(std::string_view html) {
+
+  constexpr std::string_view header_start = "<h";
+  constexpr std::string_view header_end = "</h";
+
+  std::size_t pos = 0;
+  std::string result = "";
+  std::string html_toc_content = "";
+
+  while (true) {
+    const auto header_start_pos =
+        html.find(header_start, pos) + header_start.size();
+    if (header_start_pos == std::string_view::npos) {
+      break;
+    }
+    // Check if this is a header or not (ex, could be a <hr/>)
+    const int header_level = (html[header_start_pos] - '0');
+
+    if (header_level < 3 || header_level > 5) {
+      break;
+    }
+
+    const auto header_end_pos = html.find(header_end, header_start_pos);
+    if (header_end_pos == std::string_view::npos) {
+      break;
+    }
+
+    const auto header_title = html.substr(
+        header_start_pos + 2, header_end_pos - (header_start_pos + 2));
+    const std::string slug = makeSlug(header_title);
+    const std::string html_slug = std::format("<h{0} id=\"{1}\">{2}</h{0}>",
+                                              header_level, slug, header_title);
+
+    const auto insert_slug_pos = header_start_pos - header_start.size();
+    result.append(html.substr(pos, insert_slug_pos - pos));
+    result.append(html_slug);
+    html_toc_content.append(
+        std::format("<h{0}><a href=\"#{1}\">{2}</a></h{0}>\n", header_level + 1,
+                    slug, header_title));
+    pos = header_start_pos + header_start.size() + header_title.size();
+  }
+
+  result.append(html.substr(pos));
+  return {result, html_toc_content};
+}
+
 std::string addImageCaptions(std::string_view html) {
-  constexpr std::string_view altStart = "alt=\"";
-  constexpr std::string_view altEnd = "\">";
-  constexpr std::string_view pEnd = "</p>";
+  constexpr std::string_view alt_start = "alt=\"";
+  constexpr std::string_view alt_end = "\">";
+  constexpr std::string_view p_end = "</p>";
 
   std::size_t pos = 0;
   std::string result = "";
 
   while (true) {
-    const auto altPos = html.find(altStart, pos);
-    if (altPos == std::string_view::npos) {
+    const auto alt_pos = html.find(alt_start, pos);
+    if (alt_pos == std::string_view::npos) {
       break;
     }
 
-    const auto captionStartPos = altPos + altStart.size();
-    const auto captionEndPos = html.find(altEnd, captionStartPos);
-    if (captionEndPos == std::string_view::npos) {
+    const auto caption_start_pos = alt_pos + alt_start.size();
+    const auto caption_end_pos = html.find(alt_end, caption_start_pos);
+    if (caption_end_pos == std::string_view::npos) {
       break;
     }
 
-    const auto pEndPos = html.find(pEnd, captionEndPos);
-    if (pEndPos == std::string_view::npos) {
+    const auto p_end_pos = html.find(p_end, caption_end_pos);
+    if (p_end_pos == std::string_view::npos) {
       break;
     }
 
-    const auto insertCaptionPos = pEndPos + pEnd.size();
+    const auto insert_caption_pos = p_end_pos + p_end.size();
     const auto caption =
-        html.substr(captionStartPos, captionEndPos - captionStartPos);
+        html.substr(caption_start_pos, caption_end_pos - caption_start_pos);
+    const auto html_caption =
+        std::format("<p class = \"caption\">{}</p>", caption);
 
-    result.append(html.substr(pos, insertCaptionPos - pos));
-    result.append(std::format("<p class = \"caption\">{}</p>", caption));
+    result.append(html.substr(pos, insert_caption_pos - pos));
 
-    pos = insertCaptionPos;
+    result.append(html_caption);
+
+    pos = insert_caption_pos;
   }
   result.append(html.substr(pos));
+
   return result;
 }
 
@@ -168,12 +220,12 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
   pos = html.find("<h1>") + 4;
   pos2 = html.find("</h1>");
   metadata.title = html.substr(pos, pos2 - pos);
-  html.replace(pos - 4, metadata.title.length() + 9, "");
+  html.replace(pos - 4, metadata.title.size() + 9, "");
 
   pos = html.find("<h3>") + 4;
   pos2 = html.find("</h3>");
   metadata.date = html.substr(pos, pos2 - pos);
-  html.replace(pos - 4, metadata.date.length() + 9, "");
+  html.replace(pos - 4, metadata.date.size() + 9, "");
 
   const fs::path html_writing_out_path{
       std::string(writings_out_path.generic_string()) + metadata.filename};
@@ -182,53 +234,23 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
   std::string html_full((std::istreambuf_iterator<char>(html_template_path)),
                         std::istreambuf_iterator<char>());
 
-  // augment headers for table of contents
-  char h_type;
-  int toc_h = 0;
-  std::string header_title;
-  std::string header_id;
-  pos = 0;
-  pos2 = 0;
-
-  // find headers for table of contents
-  std::string toc_html = "";
-  while ((pos = html.find("<h", pos)) != std::string::npos) {
-    h_type = html[pos + 2];
-
-    if (h_type < '3' || h_type > '5') {
-      pos += 2;
-      continue;
-    }
-
-    pos += 4;
-    pos2 = html.find(std::string("</h") + h_type, pos);
-    header_title = html.substr(pos, (pos2 - pos));
-    header_id = cleanForId(header_title);
-    std::string header_id_insert = " id=\"" + header_id + "\"";
-    html.insert(pos - 1, header_id_insert);
-    toc_h = h_type - '0' + 1;
-
-    pos += header_id_insert.size() + 9;
-    toc_html +=
-        ("<h" + std::to_string(toc_h) + "><a href=\"#" + header_id + "\">" +
-         header_title + "</a></h" + std::to_string(toc_h) + ">\n");
-  }
+  auto [html_content, html_toc] = addTableOfContents(html);
 
   pos = 0;
   pos2 = 0;
-  html = addImageCaptions(html);
+  html_content = addImageCaptions(html_content);
 
   pos = html_full.find(target_content);
-  html_full.replace(pos, target_content.length(), html);
+  html_full.replace(pos, target_content.size(), html_content);
 
   pos = html_full.find(target_title);
-  html_full.replace(pos, target_title.length(), metadata.title);
+  html_full.replace(pos, target_title.size(), metadata.title);
 
   pos = html_full.find(target_date);
-  html_full.replace(pos, target_date.length(), metadata.date);
+  html_full.replace(pos, target_date.size(), metadata.date);
 
   pos = html_full.find(target_toc);
-  html_full.replace(pos, target_toc.length(), toc_html);
+  html_full.replace(pos, target_toc.size(), html_toc);
 
   std::ofstream html_file(html_writing_out_path);
   if (html_file.is_open()) {
@@ -275,12 +297,12 @@ int main() {
   // Construct Writings page (will completely redo later anyways)
   const fs::path writings_list_path = site_path / "writings.html";
   const fs::path html_template_writing_path =
-      site_path / "templates/writings_list.html";
+      site_path / "templates/writing_list.html";
 
   std::string html_template_writing = readFile(html_template_writing_path);
 
   size_t pos = html_template_writing.find(target_content);
-  html_template_writing.replace(pos, target_content.length(), entries_list);
+  html_template_writing.replace(pos, target_content.size(), entries_list);
 
   writeFile(html_template_writing, writings_list_path);
 
@@ -304,7 +326,7 @@ int main() {
                  [](unsigned char c) { return std::tolower(c); });
 
   pos = index_html.find(target_last_updated);
-  index_html.replace(pos, target_last_updated.length(), last_updated);
+  index_html.replace(pos, target_last_updated.size(), last_updated);
 
   std::string latest_entry = entries_list_v.front();
   pos = latest_entry.find("<a href=\"", 0) + 9;
@@ -313,7 +335,7 @@ int main() {
 
   std::cout << l << std::endl;
   pos = index_html.find(target_latest);
-  index_html.replace(pos, target_latest.length(), l);
+  index_html.replace(pos, target_latest.size(), l);
 
   writeFile(index_html, home_out_path);
 
