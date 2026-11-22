@@ -25,6 +25,7 @@ const std::string target_title = "{{ article_title }}";
 const std::string target_date = "{{ article_date }}";
 const std::string target_content = "{{ article_content }}";
 const std::string target_toc = "{{ article_toc }}";
+const std::string toc_display = "{{ toc_display }}";
 const std::string target_last_updated = "{{ last_updated }}";
 const std::string target_latest = "{{ latest }}";
 
@@ -111,36 +112,53 @@ std::tuple<std::string, std::string> addTableOfContents(std::string_view html) {
   std::string html_toc_content = "";
 
   while (true) {
-    const auto header_start_pos =
-        html.find(header_start, pos) + header_start.size();
-    if (header_start_pos == std::string_view::npos) {
+    const std::size_t tag_pos = html.find(header_start, pos);
+    if (tag_pos == std::string_view::npos) {
       break;
     }
+
+    const std::size_t level_pos = tag_pos + header_start.size();
+    if (level_pos >= html.size()) {
+      break;
+    }
+
     // Check if this is a header or not (ex, could be a <hr/>)
-    const int header_level = (html[header_start_pos] - '0');
+    const char level_char = html[level_pos];
+    const int header_level = level_char - '0';
 
-    if (header_level < 3 || header_level > 5) {
+    const bool valid_level = (header_level >= 3 && header_level <= 5);
+    const bool has_closing_bracket =
+        (level_pos + 1 < html.size() && html[level_pos + 1] == '>');
+
+    if (!valid_level || !has_closing_bracket) {
+      result.append(html.substr(pos, level_pos - pos));
+      pos = level_pos;
+      continue;
+    }
+
+    const std::size_t content_start = level_pos + 2;
+    const std::size_t close_tag_pos = html.find(header_end, content_start);
+    if (close_tag_pos == std::string_view::npos) {
       break;
     }
 
-    const auto header_end_pos = html.find(header_end, header_start_pos);
-    if (header_end_pos == std::string_view::npos) {
+    const std::size_t close_tag_end = html.find('>', close_tag_pos);
+    if (close_tag_end == std::string_view::npos) {
       break;
     }
 
-    const auto header_title = html.substr(
-        header_start_pos + 2, header_end_pos - (header_start_pos + 2));
+    const std::string_view header_title =
+        html.substr(content_start, close_tag_pos - content_start);
     const std::string slug = makeSlug(header_title);
     const std::string html_slug = std::format("<h{0} id=\"{1}\">{2}</h{0}>",
                                               header_level, slug, header_title);
 
-    const auto insert_slug_pos = header_start_pos - header_start.size();
-    result.append(html.substr(pos, insert_slug_pos - pos));
+    result.append(html.substr(pos, tag_pos - pos));
     result.append(html_slug);
     html_toc_content.append(
         std::format("<h{0}><a href=\"#{1}\">{2}</a></h{0}>\n", header_level + 1,
                     slug, header_title));
-    pos = header_start_pos + header_start.size() + header_title.size();
+    pos = close_tag_end + 1;
   }
 
   result.append(html.substr(pos));
@@ -237,7 +255,6 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
   auto [html_content, html_toc] = addTableOfContents(html);
 
   pos = 0;
-  pos2 = 0;
   html_content = addImageCaptions(html_content);
 
   pos = html_full.find(target_content);
@@ -248,6 +265,13 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
 
   pos = html_full.find(target_date);
   html_full.replace(pos, target_date.size(), metadata.date);
+
+  const std::string display_toc = html_toc.size() == 0 ? "hidden" : "";
+  std::cout << display_toc << std::endl;
+
+  pos = html_full.find(toc_display);
+  std::cout << pos << std::endl;
+  html_full.replace(pos, target_toc.size(), display_toc);
 
   pos = html_full.find(target_toc);
   html_full.replace(pos, target_toc.size(), html_toc);
@@ -294,8 +318,9 @@ int main() {
   for (std::string &s : entries_list_v) {
     entries_list += s;
   }
+
   // Construct Writings page (will completely redo later anyways)
-  const fs::path writings_list_path = site_path / "writings.html";
+  const fs::path writings_list_path = out_path / "writings.html";
   const fs::path html_template_writing_path =
       site_path / "templates/writing_list.html";
 
