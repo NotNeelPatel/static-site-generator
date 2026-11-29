@@ -9,9 +9,9 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <string>
 #include <tuple>
-#include <vector>
 
 struct ArticleMetadata {
   std::string date;
@@ -28,6 +28,8 @@ const std::string target_toc = "{{ article_toc }}";
 const std::string toc_display = "{{ toc_display }}";
 const std::string target_last_updated = "{{ last_updated }}";
 const std::string target_latest = "{{ latest }}";
+const std::string atom_date = "{{ updated }}";
+const std::string atom_feed = "{{ feed }}";
 
 std::string get_env() {
   const char *source_path_env = std::getenv("SSG_SITE_PATH");
@@ -207,6 +209,21 @@ std::string addImageCaptions(std::string_view html) {
   return result;
 }
 
+std::string createRSSEntry(ArticleMetadata m) {
+  const std::string date = m.date + "T00:00-05:00";
+  const std::string url =
+      "https://notneelpatel.github.io/writings/" + m.filename;
+  return std::format("<entry><title>{0}</title><link href"
+                     "=\"{1}\"/><id>{1}</id><published>{2}></"
+                     "published><updated>{2}</updated></entry>",
+                     m.title, url, date);
+}
+
+std::string createArticleEntry(ArticleMetadata m) {
+  return std::format("<p>{0} <a href=\"./writings/{1}\">{2}</a></p>", m.date,
+                     m.filename, m.title);
+}
+
 ArticleMetadata processArticle(fs::directory_entry entry) {
   const fs::path site_path{source_path_env};
   const fs::path writings_out_path = site_path / "out/writings/";
@@ -232,18 +249,22 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
                        metadata.filename);
   }
 
-  size_t pos;
-  size_t pos2;
+  // remove title and date as they are moved to another spot
+  size_t header_start;
+  size_t header_end;
+  size_t header_size = 4;
 
-  pos = html.find("<h1>") + 4;
-  pos2 = html.find("</h1>");
-  metadata.title = html.substr(pos, pos2 - pos);
-  html.replace(pos - 4, metadata.title.size() + 9, "");
+  header_start = html.find("<h1>") + header_size;
+  header_end = html.find("</h1>");
+  metadata.title = html.substr(header_start, header_end - header_start);
+  html.replace(header_start - header_size,
+               metadata.title.size() + (2 * header_size + 1), "");
 
-  pos = html.find("<h3>") + 4;
-  pos2 = html.find("</h3>");
-  metadata.date = html.substr(pos, pos2 - pos);
-  html.replace(pos - 4, metadata.date.size() + 9, "");
+  header_start = html.find("<h3>") + 4;
+  header_end = html.find("</h3>");
+  metadata.date = html.substr(header_start, header_end - header_start);
+  html.replace(header_start - header_size,
+               metadata.date.size() + (2 * header_size + 1), "");
 
   const fs::path html_writing_out_path{
       std::string(writings_out_path.generic_string()) + metadata.filename};
@@ -254,7 +275,8 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
 
   auto [html_content, html_toc] = addTableOfContents(html);
 
-  pos = 0;
+  size_t pos = 0;
+
   html_content = addImageCaptions(html_content);
 
   pos = html_full.find(target_content);
@@ -267,10 +289,8 @@ ArticleMetadata processArticle(fs::directory_entry entry) {
   html_full.replace(pos, target_date.size(), metadata.date);
 
   const std::string display_toc = html_toc.size() == 0 ? "hidden" : "";
-  std::cout << display_toc << std::endl;
 
   pos = html_full.find(toc_display);
-  std::cout << pos << std::endl;
   html_full.replace(pos, target_toc.size(), display_toc);
 
   pos = html_full.find(target_toc);
@@ -304,22 +324,27 @@ int main() {
 
   // Generate article posts in writings/ dir
   const fs::path writings_path = site_path / "writings";
-  std::vector<std::string> entries_list_v;
+  // std::vector<std::string> entries_list_v;
+  //
+  //  map of date : article entry, rss entry in reverse-chrono order
+  std::map<std::string, std::tuple<std::string, std::string>,
+           std::greater<std::string>>
+      entries_map;
 
   for (const auto &entry : fs::directory_iterator(writings_path)) {
     struct ArticleMetadata metadata = processArticle(entry);
-    entries_list_v.push_back("<p>" + metadata.date + " <a href=\"" +
-                             "./writings/" + metadata.filename + "\">" +
-                             metadata.title + "</a></p>");
+    entries_map.insert(
+        {metadata.date,
+         {createArticleEntry(metadata), createRSSEntry(metadata)}});
   }
 
-  std::sort(entries_list_v.begin(), entries_list_v.end(), std::greater<>());
   std::string entries_list;
-  for (std::string &s : entries_list_v) {
-    entries_list += s;
+  std::string feed_list;
+  for (const auto &[key, val] : entries_map) {
+    entries_list += std::get<0>(val);
+    feed_list += std::get<1>(val);
   }
 
-  // Construct Writings page (will completely redo later anyways)
   const fs::path writings_list_path = out_path / "writings.html";
   const fs::path html_template_writing_path =
       site_path / "templates/writing_list.html";
@@ -353,16 +378,31 @@ int main() {
   pos = index_html.find(target_last_updated);
   index_html.replace(pos, target_last_updated.size(), last_updated);
 
-  std::string latest_entry = entries_list_v.front();
+  std::string latest_entry = std::get<0>(entries_map.begin()->second);
   pos = latest_entry.find("<a href=\"", 0) + 9;
   size_t pos2 = latest_entry.find("\">");
   std::string l = latest_entry.substr(pos, pos2 - pos);
 
-  std::cout << l << std::endl;
   pos = index_html.find(target_latest);
   index_html.replace(pos, target_latest.size(), l);
 
   writeFile(index_html, home_out_path);
+
+  const fs::path feed_out_path = out_path / "feed.xml";
+  const fs::path rss_template_path = site_path / "templates/feed.xml";
+
+  std::string feed_xml = readFile(rss_template_path);
+
+  std::strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M%z", local_time);
+  last_updated = buffer;
+
+  pos = feed_xml.find(atom_date);
+  feed_xml.replace(pos, atom_date.size(), last_updated);
+
+  pos = feed_xml.find(atom_feed);
+  feed_xml.replace(pos, atom_feed.size(), feed_list);
+
+  writeFile(feed_xml, feed_out_path);
 
   return 0;
 }
