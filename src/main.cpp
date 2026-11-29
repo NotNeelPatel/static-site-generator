@@ -34,7 +34,7 @@ const std::string atom_feed = "{{ feed }}";
 std::string get_env() {
   const char *source_path_env = std::getenv("SSG_SITE_PATH");
   if (source_path_env == nullptr) {
-    return "/home/neel/projects/notneelpatel.github.io_test/";
+    return "/home/neel/projects/notneelpatel.github.io/";
   }
   return std::string(source_path_env);
 }
