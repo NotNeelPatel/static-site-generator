@@ -3,8 +3,8 @@
 #include "md4c-html.h"
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
-#include <ctime>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -210,11 +210,11 @@ std::string addImageCaptions(std::string_view html) {
 }
 
 std::string createRSSEntry(ArticleMetadata m) {
-  const std::string date = m.date + "T00:00-05:00";
+  const std::string date = m.date + "T00:00:00-05:00";
   const std::string url =
       "https://notneelpatel.github.io/writings/" + m.filename;
   return std::format("<entry><title>{0}</title><link href"
-                     "=\"{1}\"/><id>{1}</id><published>{2}></"
+                     "=\"{1}\"/><id>{1}</id><published>{2}</"
                      "published><updated>{2}</updated></entry>",
                      m.title, url, date);
 }
@@ -363,14 +363,14 @@ int main() {
 
   std::string index_html = readFile(html_template_index_path);
 
-  time_t timestamp;
-  time(&timestamp);
+  std::chrono::zoned_time now{
+      "America/Toronto",
+      floor<std::chrono::seconds>(std::chrono::system_clock::now())};
 
-  std::tm *local_time = std::localtime(&timestamp);
-
-  char buffer[32];
-  std::strftime(buffer, sizeof(buffer), "%a %b %d %Y", local_time);
-  std::string last_updated = buffer;
+  std::string last_updated = std::format("{:%a %b %d %Y}", now);
+  std::ranges::transform(
+      last_updated, last_updated.begin(),
+      [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
   std::transform(last_updated.begin(), last_updated.end(), last_updated.begin(),
                  [](unsigned char c) { return std::tolower(c); });
@@ -393,8 +393,7 @@ int main() {
 
   std::string feed_xml = readFile(rss_template_path);
 
-  std::strftime(buffer, sizeof(buffer), "%Y-%m-%dT%H:%M%z", local_time);
-  last_updated = buffer;
+  last_updated = std::format("{:%FT%T%Ez}", now);
 
   pos = feed_xml.find(atom_date);
   feed_xml.replace(pos, atom_date.size(), last_updated);
