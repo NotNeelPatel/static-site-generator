@@ -1,8 +1,16 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
-project(MyProject LANGUAGES C CXX)
+project(ssg LANGUAGES C CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 
 set(MD4C_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/md4c"
@@ -43,3 +51,7 @@ target_link_libraries(ssg
     PRIVATE
         md4c-html
 )
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(ssg PRIVATE -Wall -Wextra -Wpedantic)
+endif()
