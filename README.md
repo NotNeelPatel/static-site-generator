@@ -2,6 +2,15 @@
 
 This is a static site generator for my website <https://notneelpatel.xyz>.
 
+## Features
+
+- Uses templates for writings
+- Markdown -> HTML conversion via md4c
+- Articles with table of contents
+- Image caption extraction from alt text
+- Last updated info + latest article link on `index.html`
+- RSS Atom feed generation
+
 ## Building
 
 Create a `build` directory and build with `cmake`
@@ -31,7 +40,7 @@ For `ssg` to work properly, it expects the same format as
 following tree:
 
 ```
-├── assets // optional
+├── assets // static asset files
 ├── static // files that do not change and are put in root of output
 │   ├── .htaccess
 │   ├── 404.html
